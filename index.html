@@ -64,6 +64,7 @@ button:focus-visible{outline:4px solid #2a67b8;outline-offset:3px}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #pad{position:relative;grid-area:pad;align-self:end;justify-self:center;width:172px;height:172px;margin-bottom:8px;border-radius:50%;background:#0000003d;touch-action:none}
 #pad svg{width:100%;height:100%;pointer-events:none}
+#pad::before{content:'';position:absolute;inset:-80px -2px -12px;border-radius:40px}
 #knob{position:absolute;left:25%;top:25%;width:50%;height:50%;border-radius:50%;pointer-events:none;background:radial-gradient(circle at 38% 32%,#fff6e0 0 18%,#ffd65c 19% 55%,#ffc629 56%);box-shadow:0 7px 0 #c4860c;transition:transform .12s}
 #knob.tut{transition:none}
 #pad path{fill:#fff6e0}#pad path.on{fill:#ffc629}
@@ -332,6 +333,15 @@ function puff(f,t,at=0,v=.08,q=.8){
   if(!ac||sv.mute)return;noise(ac);const n=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain(),s=ac.currentTime+at;
   n.buffer=nz;b.type='bandpass';b.frequency.value=f;b.Q.value=q;g.gain.setValueAtTime(.0001,s);g.gain.linearRampToValueAtTime(v,s+t*.2);g.gain.exponentialRampToValueAtTime(.0001,s+t);
   n.connect(b).connect(g).connect(bus);n.start(s,Math.random()*.2);n.stop(s+t+.02)}
+// tavada cızırdama: tiz hışırtı + rastgele yağ çıtırtıları, sona doğru söner
+function sizzle(a){
+  noise(a);const s=a.currentTime,T=1.5,n=a.createBufferSource(),b=a.createBiquadFilter(),g=a.createGain();
+  n.buffer=nz;n.loop=true;b.type='highpass';b.frequency.setValueAtTime(2600,s);b.frequency.linearRampToValueAtTime(4800,s+T);
+  g.gain.setValueAtTime(.0001,s);g.gain.linearRampToValueAtTime(.2,s+.04);
+  for(let t=.1;t<T-.2;t+=.06)g.gain.linearRampToValueAtTime((.05+Math.random()*.09)*(1-t/T*.8),s+t);
+  g.gain.linearRampToValueAtTime(.0001,s+T);n.connect(b).connect(g).connect(out(a));n.start(s);n.stop(s+T+.02);
+  for(let i=0;i<14;i++){const t=s+.06+Math.random()*(T-.4),c=a.createBufferSource(),f=a.createBiquadFilter(),h=a.createGain();c.buffer=nz;f.type='bandpass';f.frequency.value=2500+Math.random()*3000;f.Q.value=3;
+    h.gain.setValueAtTime(.1+Math.random()*.16,t);h.gain.exponentialRampToValueAtTime(.001,t+.025);c.connect(f).connect(h).connect(out(a));c.start(t,Math.random()*.4);c.stop(t+.03)}}
 function popcorn(a){
   noise(a);
   const s=a.currentTime,few=s-lastPop<.25;lastPop=s; // zincirleme patlamada sesler üst üste binmesin
@@ -355,7 +365,7 @@ const sfx={step:()=>puff(rnd(500,800),.05,0,.05),tap:()=>tone(700,.05,0,'sine',9
  flap:()=>puff(420,.09,0,.09),
  drop:()=>tone(220,.12,0,'sine',150),pop:()=>{if(ac&&!sv.mute)popcorn(ac)},
  chick:()=>{tone(1300,.08,0,'sine',1900);tone(1500,.1,.1,'sine',2100)},hurt:()=>{tone(520,.12,0,'sawtooth',700,.08);tone(700,.25,.12,'sawtooth',300,.08)},
- roast:()=>{tone(180,.3,0,'sawtooth',90,.09);tone(500,.16,.5,'triangle',1000);tone(1000,.9,.7,'triangle',110)},
+ roast:()=>{if(ac&&!sv.mute)sizzle(ac);tone(180,.3,0,'sawtooth',90,.09);tone(500,.16,.5,'triangle',1000);tone(1000,.9,.7,'triangle',110)},
  crow:()=>{for(const a of [0,.24])tone(330,.17,a,'sawtooth',210,.05)},thud:()=>tone(130,.14,0,'sine',60,.2),
  ouch:()=>{tone(260,.16,0,'square',120,.07);tone(200,.25,.15,'square',90,.07)},
  fox:()=>{tone(420,.09,0,'triangle',620,.08);tone(420,.12,.13,'triangle',560,.08)},
@@ -445,7 +455,7 @@ function start(l){
   g.need=l<PER?EASY[l][1]:3+(l%PER>2?1:0)+th(l);
   hay.slice(0,g.need).forEach(([x,y])=>g.hid[x+','+y]='c');
   [...'nrsh'+'rnhr'.slice(0,th(l))].forEach((t,i)=>{const h=hay[g.need+i];if(h)g.hid[h+'']=t});
-  path=[];dir=tap=-1;run=true;$('home').hidden=$('pop').hidden=true;resize();hud();
+  path=[];tap=-1;if(pid===null)dir=dir2=-1;run=true;$('home').hidden=$('pop').hidden=true;resize();hud();
   say(lname(l)+': '+(th(l)===4?'Koca tilkiye iki mısır gerek!':g.need+' civciv saklanıyor'))
 }
 function hud(){$('hL').textContent=lives;$('hC').textContent=g.got+' / '+g.need;$('hB').textContent=lname(g.l)}
@@ -498,6 +508,9 @@ function update(dt){
     return}
   p.sp=4.2+ups.s*.5;
   if(p.mv&&dir>=0&&dir===(p.d+2)%4){const a=D[p.d];const x=p.tx-a[0],y=p.ty-a[1];if(free(x,y)){p.tx=x;p.ty=y;p.d=dir}}
+  // köşeyi bir an geç dönünce: dönüş geride açık, ileride kapalıysa geri al
+  if(p.mv&&dir>=0&&dir%2!==p.d%2){const a=D[p.d],b=D[dir],x=p.tx-a[0],y=p.ty-a[1];
+    if(Math.abs(p.x-x)+Math.abs(p.y-y)<.5&&free(x,y)&&free(x+b[0],y+b[1])&&!free(p.tx+b[0],p.ty+b[1])){p.tx=x;p.ty=y;p.d=(p.d+2)%4}}
   step(p,dt,()=>{
     const k=p.tx+','+p.ty;if(g.trail[0]!==k){g.trail.unshift(k);g.trail.length=Math.min(g.trail.length,30)}
     if(dir>=0){tap=-1;const ok=n=>free(p.tx+D[n][0],p.ty+D[n][1]);return !ok(dir)&&dir2>=0&&ok(dir2)?dir2:dir}
@@ -690,23 +703,28 @@ function draw(dt){
 
 /* ---- kontroller ---- */
 const pad=$('pad'),ar=[...pad.querySelectorAll('path')];let pid=null;const knob=$('knob');
-function aim(e){
-  const r=pad.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,h=Math.hypot(x,y),m=r.width*.27,q=h>m?m/h:1;
-  knob.classList.add('tut');knob.style.transform=`translate(${x*q}px,${y*q}px)`;
-  if(h<r.width*.1){dir=dir2=-1;lit();return}
+let jx=0,jy=0; // kolun o anki merkezi: parmak uzaklaşınca peşinden gelir, yön hiç kaymaz
+function aim(e,first){
+  const r=pad.getBoundingClientRect(),w=r.width;
+  if(first){jx=r.left+w/2;jy=r.top+r.height/2}
+  let x=e.clientX-jx,y=e.clientY-jy,h=Math.hypot(x,y);const R=w*.34,m=w*.27;
+  if(h>R){const k=1-R/h;jx+=x*k;jy+=y*k;x-=x*k;y-=y*k;h=R}
+  const q=h>m?m/h:1;knob.classList.add('tut');knob.style.transform=`translate(${x*q}px,${y*q}px)`;
+  if(h<w*.11){dir=dir2=-1;lit();return}
   const a=x>0?1:3,b=y>0?2:0,X=Math.abs(x),Y=Math.abs(y);
   // çaprazda titremesin: yön ancak belirgin değişince döner
-  let n=X>Y?a:b;if(dir===a&&X>Y*.8)n=a;if(dir===b&&Y>X*.8)n=b;
-  dir2=Math.min(X,Y)>Math.max(X,Y)*.4?(n===a?b:a):-1; // ana yön kapalıysa denenecek yön
+  let n=X>Y?a:b;if(dir===a&&X>Y*.85)n=a;if(dir===b&&Y>X*.85)n=b;
+  dir2=Math.min(X,Y)>Math.max(X,Y)*.75?(n===a?b:a):-1; // yalnız gerçekten çapraz itince diğer yön denenir
   if(n!==dir){dir=n;tap=n;path=[]}lit()}
 const lit=()=>ar.forEach((a,i)=>a.classList.toggle('on',i===dir));
-pad.addEventListener('pointerdown',e=>{e.preventDefault();wake();pid=e.pointerId;try{pad.setPointerCapture(pid)}catch(x){}aim(e)});
+pad.addEventListener('pointerdown',e=>{e.preventDefault();wake();pid=e.pointerId;try{pad.setPointerCapture(pid)}catch(x){}path=[];aim(e,true)});
 pad.addEventListener('pointermove',e=>{if(e.pointerId===pid)aim(e)});
-const off=e=>{if(e.pointerId===pid){pid=null;dir=dir2=-1;knob.classList.remove('tut');knob.style.transform='';lit()}};
+const off=e=>{if(e.pointerId===pid){pid=null;path=[];dir=dir2=-1;knob.classList.remove('tut');knob.style.transform='';lit()}};
 for(const t of ['pointerup','pointercancel','lostpointercapture'])pad.addEventListener(t,off);
 $('act').addEventListener('pointerdown',e=>{e.preventDefault();wake();drop()});
 $('act').addEventListener('click',e=>{if(e.detail===0)drop()});
-cv.addEventListener('pointerdown',e=>{e.preventDefault();wake();if(!run)return;const r=cv.getBoundingClientRect();
+cv.addEventListener('pointerdown',e=>{e.preventDefault();wake();if(!run||pid!==null)return; // kol tutulurken avuç içi değerse sayma
+  const r=cv.getBoundingClientRect();
   go(Math.floor((e.clientX-r.left-ox)/S),Math.floor((e.clientY-r.top-oy)/S))});
 function go(x,y){ // dokunulan kareye en kısa yol
   path=[];if(!free(x,y))return;const d=dist(x,y,free);let a=g.p.tx,b=g.p.ty,n;
@@ -718,7 +736,7 @@ addEventListener('keyup',e=>{if(KEY[e.key]===dir){dir=-1;lit()}});
 document.addEventListener('click',e=>{const b=e.target.closest('.opt,.big,#tools button,#bP,#tZ');if(b&&b.id!=='bM')sfx.tap()});
 for(const t of ['gesturestart','contextmenu','dblclick'])document.addEventListener(t,e=>e.preventDefault());
 document.addEventListener('touchmove',e=>{if(!e.target.closest('.ov'))e.preventDefault()},{passive:false});
-const pause=()=>{if(run)popup('Mola','Oyun seni bekliyor.','Devam et',()=>{$('pop').hidden=true;dir=-1;run=true;wake()})};
+const pause=()=>{if(run)popup('Mola','Oyun seni bekliyor.','Devam et',()=>{$('pop').hidden=true;if(pid===null)dir=dir2=-1;run=true;wake()})};
 $('bP').onclick=pause;document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 $('pH').onclick=home;
 const target=()=>TEST?sv.l:sv.u;
@@ -775,7 +793,7 @@ let last=0;
 function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;T+=dt;
   if(run)update(dt);if(!$('home').hidden&&$('how').hidden&&$('set').hidden)hero();else if(g)draw(dt);requestAnimationFrame(loop)}
 menu();requestAnimationFrame(loop);
-window.oyun={sfx,get ac(){return ac},get bus(){return bus},get hush(){return hush},popcorn,go,update,get cam(){return{x:cam.x,y:cam.y,S,ox,oy}},get g(){return g},MAPS,start,drop,sv,dist,get run(){return run}};
+window.oyun={sizzle,sfx,get ac(){return ac},get bus(){return bus},get hush(){return hush},popcorn,go,update,get cam(){return{x:cam.x,y:cam.y,S,ox,oy}},get g(){return g},MAPS,start,drop,sv,dist,get run(){return run}};
 }
 </script>
 <script>if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))</script>
